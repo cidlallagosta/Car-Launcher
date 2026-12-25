@@ -1,5 +1,7 @@
 package com.carlauncher.custom
 
+// Sistema Auto-Fix verificado en Car-Launcher
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
