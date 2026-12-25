@@ -1,1 +1,37 @@
+name: Generar APK
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Generar firma debug.keystore
+        run: keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Compilar APK con Token Auto-Fix
+        env:
+          GITHUB_AUTO_FIX_TOKEN: ${{ secrets.AUTO_FIX_TOKEN }}
+          GITHUB_REPO_SLUG: ${{ github.repository }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Publicar nueva versión (Release) con APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk \
+            --title "Car Launcher v1.0.${{ github.run_number }}" \
+            --notes "Nueva versión compilada automáticamente tras actualización o reparación."
