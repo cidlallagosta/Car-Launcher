@@ -12,6 +12,8 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -19,7 +21,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.view.WindowCompat
@@ -33,10 +37,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private lateinit var webView: WebView
     private var currentSpeedKmh: Float = 0f
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val healthyLaunchRunnable = Runnable {
+        CrashReportManager.markHealthyLaunch(this)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // If repeated startup crashes were detected, open recovery Safe Mode instead of looping
+        if (CrashReportManager.shouldEnterSafeMode(this)) {
+            startActivity(Intent(this, SafeModeActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            })
+            finish()
+            return
+        }
 
         // Keep car head-unit display awake & immersive fullscreen
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -79,6 +96,55 @@ class MainActivity : AppCompatActivity(), LocationListener {
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
         initGpsSpeedListener()
+
+        // Mark startup as healthy once running stably for 10 seconds
+        mainHandler.postDelayed(healthyLaunchRunnable, 10_000L)
+
+        // Check GitHub Releases for a newer APK in the background
+        checkForUpdates(interactive = false)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(healthyLaunchRunnable)
+        super.onDestroy()
+    }
+
+    private fun checkForUpdates(interactive: Boolean) {
+        GitHubUpdateManager.checkLatestRelease { result ->
+            if (isFinishing || isDestroyed) return@checkLatestRelease
+            if (result.available) {
+                if (interactive) {
+                    showUpdateDialog(result)
+                }
+            } else if (interactive) {
+                val msg = result.error?.let { "No se pudo comprobar: $it" }
+                    ?: "Ya tienes la última versión (${BuildConfig.VERSION_NAME})."
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showUpdateDialog(result: UpdateCheckResult) {
+        val message = buildString {
+            append("Versión actual: ${BuildConfig.VERSION_NAME}\n")
+            append("Nueva versión: ${result.latestTag}")
+            if (result.releaseNotes.isNotBlank()) {
+                append("\n\n${result.releaseNotes}")
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Actualización disponible")
+            .setMessage(message)
+            .setPositiveButton("Descargar e instalar") { _, _ ->
+                GitHubUpdateManager.downloadAndInstallApk(
+                    this,
+                    result.apkUrl,
+                    onStatus = { s -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show() },
+                    onError = { err -> Toast.makeText(this, "Error: $err", Toast.LENGTH_LONG).show() }
+                )
+            }
+            .setNegativeButton("Más tarde", null)
+            .show()
     }
 
     private fun initGpsSpeedListener() {
@@ -169,6 +235,40 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         @JavascriptInterface
         fun getDeviceModel(): String = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
+
+        @JavascriptInterface
+        fun getPendingUpdateJson(): String = GitHubUpdateManager.getCachedResultJson()
+
+        @JavascriptInterface
+        fun checkForUpdate() {
+            runOnUiThread { checkForUpdates(interactive = true) }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate() {
+            val cached = GitHubUpdateManager.getCachedResult()
+            if (cached.available && cached.apkUrl.isNotBlank()) {
+                GitHubUpdateManager.downloadAndInstallApk(
+                    this@MainActivity,
+                    cached.apkUrl,
+                    onStatus = { s -> runOnUiThread { Toast.makeText(this@MainActivity, s, Toast.LENGTH_SHORT).show() } },
+                    onError = { err -> runOnUiThread { Toast.makeText(this@MainActivity, "Error: $err", Toast.LENGTH_LONG).show() } }
+                )
+            } else {
+                runOnUiThread { checkForUpdates(interactive = true) }
+            }
+        }
+
+        @JavascriptInterface
+        fun openSafeMode() {
+            runOnUiThread {
+                startActivity(Intent(this@MainActivity, SafeModeActivity::class.java))
+            }
+        }
+
+        @JavascriptInterface
+        fun triggerCrashReportSync(): Boolean =
+            CrashReportManager.enqueueLastReportNow(this@MainActivity, force = false)
 
         @JavascriptInterface
         fun getNavigationAlertJson(): String {
