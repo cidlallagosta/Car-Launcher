@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+<title>Car Launcher</title>
+<style>
+  :root { --accent: #e08b2c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1019; color: #f4f4f5; font-family: system-ui, -apple-system, sans-serif; }
+  .hud {
+    position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between;
+    background-image:
+      radial-gradient(ellipse 36% 32% at 50% 58%, rgba(191,219,254,0.7) 0%, rgba(59,130,246,0.5) 35%, rgba(29,78,216,0.28) 65%, transparent 88%),
+      radial-gradient(ellipse 46% 36% at 72% 10%, rgba(45,212,191,0.22) 0%, transparent 78%),
+      radial-gradient(ellipse 50% 44% at 14% 72%, rgba(129,140,248,0.28) 0%, transparent 82%),
+      radial-gradient(ellipse 46% 42% at 90% 74%, rgba(129,140,248,0.26) 0%, transparent 82%),
+      linear-gradient(180deg, #0b1426 0%, #101e3b 38%, #1a2d5a 58%, #222940 76%, #131929 100%);
+  }
+  .top { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; font-size: 14px; font-weight: 600; z-index: 10; color: rgba(255,255,255,0.95); }
+  .stage { position: relative; flex: 1; display: grid; grid-template-columns: 1fr 260px 1fr; align-items: center; padding: 0 24px 16px; }
+  .road { position: absolute; left: 0; right: 0; bottom: 0; height: 60%; width: 100%; pointer-events: none; }
+  .sphere { position: relative; width: min(31vw, 310px); aspect-ratio: 1; margin: 0 auto; z-index: 5; }
+  .sphere svg { width: 100%; height: 100%; filter: drop-shadow(0 16px 34px rgba(0,0,0,0.8)); }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100%; padding: 8px 0 6px; z-index: 5; }
+  .clock { font-size: 56px; font-weight: 300; line-height: 1; letter-spacing: 5px; color: #fff; text-shadow: 0 0 20px rgba(147,197,253,0.55); }
+  .date { font-size: 14px; color: #e0f2fe; margin-top: 6px; text-align: center; letter-spacing: 1.5px; }
+  .alert-box { min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 12px; font-weight: 700; }
+  .right-mid {
+    position: absolute; inset: 28%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; cursor: pointer;
+  }
+  .r-btn {
+    position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border: none;
+    background: transparent; color: #f8fafc; font-size: 20px; font-weight: 700; cursor: pointer;
+  }
+  .r-prev { left: 9%; } .r-next { right: 9%; }
+  .r-mode {
+    position: absolute; bottom: 13%; left: 50%; transform: translateX(-50%); padding: 6px 12px;
+    border-radius: 10px; border: none; background: linear-gradient(180deg, #f8fafc, #94a3b8); color: #1e293b; font-size: 11px; font-weight: 700;
+    box-shadow: 0 0 16px rgba(219,234,254,0.7);
+  }
+  .top-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; color: #f8fafc; font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; }
+  .drawer { position: fixed; inset: 0; background: rgba(9,10,13,0.94); z-index: 30; display: none; flex-direction: column; padding: 20px; }
+  .drawer.open { display: flex; }
+  .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; overflow-y: auto; margin-top: 14px; }
+  .app-tile { padding: 16px 10px; border-radius: 14px; background: #16181f; border: 1px solid rgba(255,255,255,0.12); color: #f4f4f5; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="top">
+    <div>10°C</div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="top-btn" onclick="openApps()">Apps</button>
+      <button class="top-btn" onclick="openSettings()">Ajustes</button>
+      <span id="bat-badge">100%</span>
+      <span id="status-clock">12:00</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <svg viewBox="0 0 1200 420" class="road" preserveAspectRatio="none">
+      <ellipse cx="600" cy="204" rx="220" ry="60" fill="rgba(191,219,254,0.55)"/>
+      <polygon points="552,204 648,204 855,420 345,420" fill="#1e2b45"/>
+      <line x1="546" y1="204" x2="338" y2="420" stroke="#e2e8f0" stroke-width="4.5"/>
+      <line x1="551" y1="204" x2="352" y2="420" stroke="#f8fafc" opacity="0.7" stroke-width="2"/>
+      <line x1="654" y1="204" x2="862" y2="420" stroke="#e2e8f0" stroke-width="4.5"/>
+      <line x1="649" y1="204" x2="848" y2="420" stroke="#f8fafc" opacity="0.7" stroke-width="2"/>
+      <line x1="600" y1="206" x2="600" y2="420" stroke="#f0f9ff" stroke-width="3.5" stroke-dasharray="22 22" opacity="0.65"/>
+    </svg>
+
+    <div class="sphere">
+      <svg viewBox="0 0 360 360">
+        <circle cx="180" cy="180" r="164" fill="none" stroke="#dbeafe" opacity="0.6" stroke-width="2.4" stroke-dasharray="2 6.5"/>
+        <circle cx="180" cy="180" r="150" fill="#2e384d" stroke="#e2e8f0" stroke-width="14"/>
+        <circle id="speed-arc" cx="180" cy="180" r="128" fill="none" stroke="#e08b2c" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 804" transform="rotate(135 180 180)"/>
+        <g id="needle" transform="rotate(-135 180 180)">
+          <polygon points="180,38 186,102 174,102" fill="#f8fafc"/>
+        </g>
+        <circle cx="180" cy="180" r="82" fill="#3a4761" stroke="#e2e8f0" stroke-width="5"/>
+        <text id="speed-num" x="180" y="196" text-anchor="middle" fill="#f8fafc" font-size="82" font-weight="300">0</text>
+        <text x="180" y="224" text-anchor="middle" fill="#e08b2c" font-size="13" font-weight="600">KM/H</text>
+        <text x="180" y="296" text-anchor="middle" fill="#e0f2fe" font-size="13">kilómetros por hora</text>
+      </svg>
+    </div>
+
+    <div class="center">
+      <div>
+        <div class="clock" id="clock-top">12:00</div>
+        <div class="date" id="date-txt"></div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center">
+        <div class="alert-box" id="nav-alert"></div>
+        <svg width="144" height="82" viewBox="0 0 180 100">
+          <ellipse cx="90" cy="86" rx="64" ry="9" fill="#020617" opacity="0.9"/>
+          <ellipse cx="42" cy="84" rx="18" ry="4" fill="#ef4444" opacity="0.34"/>
+          <ellipse cx="138" cy="84" rx="18" ry="4" fill="#ef4444" opacity="0.34"/>
+          <rect x="24" y="63" width="18" height="21" rx="5" fill="#090a0e"/>
+          <rect x="138" y="63" width="18" height="21" rx="5" fill="#090a0e"/>
+          <path d="M51 15 Q90 9 129 15 L139 27 Q90 23 41 27 Z" fill="#334155" stroke="#cbd5e1" stroke-width="1.5"/>
+          <path d="M43 26 Q90 21 137 26 L146 41 Q90 38 34 41 Z" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6"/>
+          <rect x="77" y="23" width="26" height="2.4" rx="1.2" fill="#ff3b30"/>
+          <path d="M30 41 Q90 36.5 150 41 L147 45 Q90 41.5 33 45 Z" fill="#1e293b" stroke="#cbd5e1" stroke-width="1.2"/>
+          <path d="M26 44 Q90 39 154 44 L159 68 Q155 78 140 78 L40 78 Q25 78 21 68 Z" fill="#334155" stroke="#94a3b8" stroke-width="1.8"/>
+          <line x1="56" y1="54.5" x2="124" y2="54.5" stroke="#ef4444" opacity="0.65" stroke-width="2.2"/>
+          <path d="M28 50 L58 53 L55 59 L27 56.5 Z" fill="#ff2d20"/>
+          <path d="M152 50 L122 53 L125 59 L153 56.5 Z" fill="#ff2d20"/>
+          <rect x="71" y="58.5" width="38" height="10.5" rx="2.2" fill="#0b0f19" stroke="#64748b" stroke-width="1"/>
+          <rect x="74" y="60.5" width="32" height="6.5" rx="1" fill="#e2e8f0" opacity="0.88"/>
+          <path d="M40 71 L140 71 L135 78 L45 78 Z" fill="#090c14" stroke="#475569" stroke-width="1"/>
+          <ellipse cx="52" cy="74.5" rx="6.5" ry="2.8" fill="#1e293b" stroke="#cbd5e1" stroke-width="1.2"/>
+          <ellipse cx="128" cy="74.5" rx="6.5" ry="2.8" fill="#1e293b" stroke="#cbd5e1" stroke-width="1.2"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="sphere">
+      <svg viewBox="0 0 360 360">
+        <circle cx="180" cy="180" r="164" fill="none" stroke="#dbeafe" opacity="0.6" stroke-width="2.4" stroke-dasharray="2 6.5"/>
+        <circle cx="180" cy="180" r="150" fill="#2e384d" stroke="#e2e8f0" stroke-width="14"/>
+        <circle cx="180" cy="180" r="88" fill="#465268" stroke="#e2e8f0" stroke-width="5"/>
+      </svg>
+      <button class="r-btn r-prev" onclick="prevItem()">|&lt;</button>
+      <button class="r-btn r-next" onclick="nextItem()">&gt;|</button>
+      <div class="right-mid" id="right-info">
+        <div style="font-size:38px;font-weight:700" id="r-main">98.5</div>
+        <div style="font-size:12px;color:#cbd5e1" id="r-sub">MHz</div>
+        <div style="font-size:12px;color:#e08b2c;margin-top:4px" id="r-extra">Rock Ruta 66</div>
+      </div>
+      <button class="r-mode" onclick="toggleRightMode()" id="r-mode-btn">Radio</button>
+    </div>
+  </div>
+</div>
+
+<div id="apps-drawer" class="drawer">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2 style="font-size:20px;color:var(--accent)">Aplicaciones Instaladas</h2>
+    <button class="app-tile" style="padding:8px 14px" onclick="closeApps()">Cerrar</button>
+  </div>
+  <div id="app-grid" class="app-grid"></div>
+</div>
+
+<script>
+const WINGS = [{"id":"radio","label":"RADIO","pkg":"com.android.fmradio"},{"id":"navi","label":"NAVI","pkg":"com.google.android.apps.maps"},{"id":"music","label":"MÚSICA","pkg":"com.spotify.music"},{"id":"phone","label":"TELÉFONO","pkg":"com.android.dialer"},{"id":"internet","label":"INTERNET","pkg":"com.android.chrome"},{"id":"apps","label":"APPS","pkg":"android.intent.category.APP_LAUNCHER"}];
+const MAX_SPEED = 220;
+let rightMode = 'radio';
+function launch(pkg){ if(window.AndroidBridge&&window.AndroidBridge.launchApp) window.AndroidBridge.launchApp(pkg); }
+function openSettings(){ if(window.AndroidBridge&&window.AndroidBridge.openSystemSettings) window.AndroidBridge.openSystemSettings(); }
+function prevItem(){ if(window.AndroidBridge&&window.AndroidBridge.adjustVolume) window.AndroidBridge.adjustVolume(-1); }
+function nextItem(){ if(window.AndroidBridge&&window.AndroidBridge.adjustVolume) window.AndroidBridge.adjustVolume(1); }
+function toggleRightMode(){
+  rightMode = rightMode === 'radio' ? 'media' : 'radio';
+  if(rightMode === 'radio'){
+    document.getElementById('r-main').textContent = '98.5';
+    document.getElementById('r-sub').textContent = 'MHz';
+    document.getElementById('r-extra').textContent = 'Rock Ruta 66';
+    document.getElementById('r-mode-btn').textContent = 'Radio';
+  } else {
+    document.getElementById('r-main').textContent = 'Spotify';
+    document.getElementById('r-sub').textContent = 'Car Mix';
+    document.getElementById('r-extra').textContent = '0:00 / 3:34';
+    document.getElementById('r-mode-btn').textContent = 'Media';
+  }
+}
+function openApps(){
+  const d = document.getElementById('apps-drawer'), g = document.getElementById('app-grid');
+  g.innerHTML = '';
+  let list = [];
+  try { if(window.AndroidBridge&&window.AndroidBridge.getInstalledAppsJson) list = JSON.parse(window.AndroidBridge.getInstalledAppsJson()); } catch(e){}
+  if(!list.length) list = WINGS.map(w => ({name:w.label, packageName:w.pkg}));
+  list.forEach(a => { const b = document.createElement('button'); b.className='app-tile'; b.textContent=a.name; b.onclick=()=>{closeApps();launch(a.packageName);}; g.appendChild(b); });
+  d.classList.add('open');
+}
+function closeApps(){ document.getElementById('apps-drawer').classList.remove('open'); }
+
+setInterval(() => {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2,'0'), mm = String(d.getMinutes()).padStart(2,'0');
+  document.getElementById('clock-top').textContent = hh + ':' + mm;
+  document.getElementById('status-clock').textContent = hh + ':' + mm;
+  document.getElementById('date-txt').textContent = d.toLocaleDateString('es', {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
+
+  if(window.AndroidBridge){
+    try {
+      if(window.AndroidBridge.getSpeedKmh){
+        const kmh = window.AndroidBridge.getSpeedKmh();
+        const val = Math.round(kmh);
+        const ratio = Math.max(0, Math.min(1, val / MAX_SPEED));
+        document.getElementById('speed-num').textContent = val;
+        document.getElementById('needle').setAttribute('transform', 'rotate(' + (-135 + ratio * 270) + ' 180 180)');
+        document.getElementById('speed-arc').setAttribute('stroke-dasharray', (ratio * 603) + ' 804');
+      }
+      if(window.AndroidBridge.getBatteryLevel){
+        document.getElementById('bat-badge').textContent = window.AndroidBridge.getBatteryLevel() + '%';
+      }
+      if(window.AndroidBridge.getNavigationAlertJson){
+        const nav = JSON.parse(window.AndroidBridge.getNavigationAlertJson() || '{}');
+        const box = document.getElementById('nav-alert');
+        if(nav.type === 'left') box.textContent = '↰ ' + (nav.distanceM||100) + ' m';
+        else if(nav.type === 'right') box.textContent = '↱ ' + (nav.distanceM||100) + ' m';
+        else if(nav.type === 'stop') box.textContent = 'STOP ' + (nav.distanceM||50) + ' m';
+        else if(nav.type === 'traffic_light') box.textContent = '🚦 ' + (nav.distanceM||90) + ' m';
+        else box.textContent = '';
+      }
+    } catch(e){}
+  }
+}, 500);
+</script>
+</body>
+</html>
